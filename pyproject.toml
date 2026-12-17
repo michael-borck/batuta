@@ -1,0 +1,18 @@
+[project]
+name = "batuta"
+version = "0.1.0"
+description = "One ACE-Step-compatible song API in front of several song engines, on a shared GPU"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+
+# The server runs in the Docker image from requirements/gateway.txt. This file
+# is for development: `uv run --group dev pytest`.
+[dependency-groups]
+dev = ["fastapi==0.168.1", "uvicorn==0.58.0", "httpx==0.29.0", "pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

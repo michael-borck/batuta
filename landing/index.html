@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batuta: one song API, several song engines, one shared GPU</title>
+<meta name="description" content="Batuta is a small self-hosted server that speaks ACE-Step's REST API and puts YuE2, HeartMuLa and ACE-Step behind it. Add a model field, keep your client. Swaps engines on a shared GPU and says who holds the VRAM.">
+<meta property="og:title" content="Batuta: one song API, several song engines">
+<meta property="og:description" content="ACE-Step's API in front of YuE2, HeartMuLa and ACE-Step, made for a GPU you share.">
+<meta property="og:image" content="https://batuta.borck.dev/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1128'/><path d='M22 80 L70 30' stroke='%23c8925a' stroke-width='7' stroke-linecap='round'/><circle cx='72' cy='28' r='8' fill='%23ffc46b'/></svg>">
+<style>
+  :root {
+    --bg: #0d1128; --bg-2: #121838; --panel: #151b3d; --ink: #eef0f7; --muted: #9aa3c0;
+    --line: #262e57; --amber: #ffb547; --teal: #3fd6c8; --coral: #ff7a66;
+    --term-bg: #090c1d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--ink);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--amber); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 1.5rem; }
+
+  nav { display: flex; align-items: center; gap: 1.4rem; padding: 1.1rem 0; position: relative; z-index: 2; }
+  nav .brand { font-weight: 700; font-size: 1.15rem; color: var(--ink); letter-spacing: .01em; }
+  nav .brand:hover { text-decoration: none; }
+  nav .links { margin-left: auto; display: flex; gap: 1.3rem; font-size: .92rem; }
+  nav .links a { color: var(--muted); }
+  nav .links a:hover { color: var(--ink); text-decoration: none; }
+  @media (max-width: 640px) { nav .links a:not(.gh) { display: none; } }
+
+  /* ---- hero: the artwork is the backdrop; its empty left half holds the words ---- */
+  .hero { position: relative; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0;
+    background: url(assets/hero.webp) right center / auto 100% no-repeat; }
+  .hero::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, var(--bg) 30%, transparent 62%),
+                linear-gradient(0deg, var(--bg) 0%, transparent 18%); }
+  .hero .wrap { position: relative; z-index: 1; }
+  .hero-text { max-width: 33rem; padding: 4.5rem 0 6.5rem; }
+  @media (max-width: 860px) {
+    .hero::before { background-size: auto 62%; background-position: 115% 4%; opacity: .8; }
+    .hero::after { background: linear-gradient(180deg, transparent 0%, var(--bg) 46%); }
+    .hero-text { padding-top: 13rem !important; }
+    .hero-text { padding: 2.5rem 0 4rem; }
+  }
+  .eyebrow { color: var(--teal); font-weight: 600; font-size: .8rem;
+             letter-spacing: .09em; text-transform: uppercase; }
+  .hero h1 { font-size: clamp(2.2rem, 5vw, 3.5rem); line-height: 1.08;
+             letter-spacing: -.02em; margin: .7rem 0 1.1rem; }
+  .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--amber), var(--coral) 55%, var(--teal));
+                -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .sub { color: var(--muted); font-size: 1.1rem; }
+  .cta-row { display: flex; gap: .8rem; flex-wrap: wrap; margin: 1.8rem 0 .9rem; }
+  .btn { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600;
+         border-radius: 10px; padding: .7rem 1.35rem; font-size: 1rem;
+         border: 1px solid var(--line); color: var(--ink); background: rgba(13,17,40,.6); }
+  .btn:hover { text-decoration: none; border-color: var(--muted); }
+  .btn.primary { background: var(--amber); color: #1b1206; border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.07); }
+  .fineprint { color: var(--muted); font-size: .84rem; }
+
+  section { padding: 4rem 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 1.7rem; line-height: 1.25; letter-spacing: -.01em; margin-bottom: .6rem; }
+  .lead { color: var(--muted); margin-bottom: 2rem; max-width: 44rem; font-size: 1.04rem; }
+
+  /* ---- drop-in: request diff ---- */
+  .split { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 2.6rem; align-items: center; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+  .term { background: var(--term-bg); color: #dfe3f0; border-radius: 12px;
+          border: 1px solid var(--line); font: .9rem/1.75 ui-monospace, SFMono-Regular,
+          Menlo, Consolas, monospace; padding: 1.1rem 1.25rem; overflow-x: auto; position: relative; }
+  .term .lin { white-space: pre; }
+  .term .add { background: #3fd6c81f; color: var(--teal); margin: 0 -1.25rem; padding: 0 1.25rem; }
+  .term .c { color: #6f7896; }
+  .term .p { color: var(--amber); user-select: none; }
+  .term .k { color: #9fb4ff; }
+  .term .s { color: #ffd59a; }
+  .term button { position: absolute; top: .8rem; right: .8rem; background: var(--term-bg); border: 1px solid #343c66;
+          color: #aab2cf; border-radius: 6px; font-size: .72rem; padding: .1rem .55rem; cursor: pointer; }
+  .term button:hover { color: #fff; border-color: #aab2cf; }
+  .checks { list-style: none; display: grid; gap: .7rem; }
+  .checks li { padding-left: 1.6rem; position: relative; color: var(--muted); }
+  .checks li strong { color: var(--ink); font-weight: 600; }
+  .checks li::before { content: ""; position: absolute; left: 0; top: .55rem; width: .7rem; height: .7rem;
+          border-radius: 50%; background: var(--teal); box-shadow: 0 0 10px var(--teal); }
+
+  /* ---- engines ---- */
+  .engines { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1.1rem; }
+  .engine { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+            display: flex; flex-direction: column; }
+  .engine img { width: 100%; height: 190px; object-fit: cover; display: block; background: var(--bg); }
+  .engine .body { padding: 1.1rem 1.25rem 1.3rem; display: flex; flex-direction: column; gap: .5rem; flex: 1; }
+  .engine h3 { font-size: 1.15rem; display: flex; align-items: baseline; gap: .6rem; }
+  .engine h3 code { font-size: .78rem; color: var(--muted); font-weight: 400; }
+  .engine .tag { font-size: .86rem; }
+  .engine.acestep { --c: var(--amber); } .engine.yue2 { --c: var(--teal); } .engine.heartmula { --c: var(--coral); }
+  .engine { border-top: 3px solid var(--c); }
+  .engine .tag { color: var(--c); font-weight: 600; }
+  .engine p { color: var(--muted); font-size: .92rem; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin-top: auto; padding-top: .6rem; }
+  .stat { background: var(--bg-2); border-radius: 8px; padding: .45rem .55rem; }
+  .stat b { display: block; font-size: 1.05rem; color: var(--ink); }
+  .stat span { font-size: .72rem; color: var(--muted); }
+  .engine .lic { font-size: .78rem; color: var(--muted); }
+  .engine .lic strong { color: var(--coral); font-weight: 600; }
+  .note { color: var(--muted); font-size: .84rem; margin-top: 1.2rem; max-width: 50rem; }
+
+  /* ---- shared GPU ---- */
+  .gpu { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 2.6rem; align-items: start; }
+  @media (max-width: 860px) { .gpu { grid-template-columns: 1fr; } }
+  .feats { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+  @media (max-width: 560px) { .feats { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.05rem 1.15rem; }
+  .card h3 { font-size: .98rem; margin-bottom: .3rem; }
+  .card p { color: var(--muted); font-size: .88rem; }
+
+  /* live status panel: progress_text as a client sees it */
+  .status { background: var(--term-bg); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+            position: sticky; top: 1.5rem; }
+  .status .bar { display: flex; align-items: center; gap: .5rem; padding: .65rem .95rem;
+                 border-bottom: 1px solid var(--line); font-size: .78rem; color: var(--muted); }
+  .status .bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  .status .bar span { margin-left: .4rem; }
+  .status ol { list-style: none; padding: .9rem 1rem 1.1rem; font: .82rem/1.55 ui-monospace, SFMono-Regular,
+               Menlo, Consolas, monospace; display: grid; gap: .5rem; min-height: 20.5rem; }
+  .status li { display: grid; grid-template-columns: 3.1rem 1fr; gap: .6rem; color: #c9cfe4;
+               opacity: 0; transform: translateY(4px); transition: opacity .35s, transform .35s; }
+  .status li.on { opacity: 1; transform: none; }
+  .status li .t { color: #6f7896; text-align: right; }
+  .status li.wait .m { color: var(--amber); }
+  .status li.move .m { color: var(--teal); }
+  .status li.done .m { color: #7fe0a0; }
+  .status .cap { font-size: .74rem; color: var(--muted); padding: 0 1rem .9rem; }
+
+  /* ---- run ---- */
+  .steps { counter-reset: s; display: grid; gap: 1rem; }
+  .step { display: grid; grid-template-columns: 2.2rem minmax(0,1fr); gap: .9rem; align-items: start; }
+  .step::before { counter-increment: s; content: counter(s); width: 2.2rem; height: 2.2rem; border-radius: 50%;
+                  display: grid; place-items: center; font-weight: 700; color: var(--bg);
+                  background: linear-gradient(135deg, var(--amber), var(--coral)); }
+  .step h3 { font-size: 1rem; margin: .2rem 0 .5rem; }
+  .step p { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
+
+  footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: .88rem; }
+  footer .wrap { display: flex; gap: 1.4rem; flex-wrap: wrap; align-items: baseline; }
+  footer a { color: var(--muted); }
+  footer a:hover { color: var(--ink); }
+  footer .end { margin-left: auto; }
+
+  @media (prefers-reduced-motion: reduce) { .status li { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="/">Batuta</a>
+      <div class="links">
+        <a href="#engines">Engines</a>
+        <a href="#shared-gpu">Shared GPU</a>
+        <a href="#run">Run it</a>
+        <a href="https://github.com/michael-borck/batuta/blob/main/docs/api.md">API</a>
+        <a class="gh" href="https://github.com/michael-borck/batuta">GitHub</a>
+      </div>
+    </nav>
+    <div class="hero-text">
+      <span class="eyebrow">open source · self-hosted · ACE-Step compatible</span>
+      <h1>One song API.<br><em>Every song engine.</em></h1>
+      <p class="sub">Batuta speaks ACE-Step's REST API and puts YuE2, HeartMuLa and
+      ACE-Step behind it. Your app adds one field to choose the engine. Batuta
+      loads it, swaps it and unloads it on a GPU you share with everything else.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="#run">Run it with Docker</a>
+        <a class="btn" href="https://github.com/michael-borck/batuta">View on GitHub</a>
+      </div>
+      <p class="fineprint">MIT licensed · one container · NVIDIA GPU with 9 GB free</p>
+    </div>
+  </div>
+</header>
+
+<section id="drop-in">
+  <div class="wrap split">
+    <div>
+      <h2>Your ACE-Step app already works</h2>
+      <p class="lead" style="margin-bottom:1.3rem">Same routes, same envelope, same
+      result shapes. Point the client at Batuta instead of ACE-Step and nothing changes.
+      To use another engine, add a <code>model</code>.</p>
+      <ul class="checks">
+        <li><strong>Unchanged for ACE-Step.</strong> Requests without a local engine,
+        and every route Batuta doesn't implement, pass straight through.</li>
+        <li><strong>Capabilities to build a UI from.</strong> <code>GET /v1/models</code>
+        says what each engine honours, so you grey out what it would ignore.</li>
+        <li><strong>Refusals, not surprises.</strong> Ask YuE2 for an instrumental and
+        you get a 400 with the reason, not some other song.</li>
+      </ul>
+    </div>
+    <div class="term" aria-label="An ACE-Step request with one added line">
+      <div class="lin"><span class="c"># POST /release_task, as your app sends it today</span></div>
+      <div class="lin">{</div>
+      <div class="lin add">  <span class="k">"model"</span>: <span class="s">"yue2"</span>,          <span class="c"># the one new line</span></div>
+      <div class="lin">  <span class="k">"prompt"</span>: <span class="s">"upbeat indie pop, warm female vocal"</span>,</div>
+      <div class="lin">  <span class="k">"lyrics"</span>: <span class="s">"[Verse]\nCoffee cups and open books\n…"</span>,</div>
+      <div class="lin">  <span class="k">"vocal_language"</span>: <span class="s">"en"</span>,</div>
+      <div class="lin">  <span class="k">"audio_format"</span>: <span class="s">"mp3"</span></div>
+      <div class="lin">}</div>
+      <div class="lin">&nbsp;</div>
+      <div class="lin"><span class="c"># then /query_result and /v1/audio, as before</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="engines">
+  <div class="wrap">
+    <h2>Three engines, each good at something</h2>
+    <p class="lead">The same lyrics and style through each engine, with the lyrics
+    checked by Whisper. YuE2 and HeartMuLa ran on a 16 GB RTX 4060 Ti, ACE-Step on an
+    RTX 3090.</p>
+    <div class="engines">
+      <article class="engine acestep">
+        <img src="assets/engine-acestep.webp" width="560" height="560" alt="An amber streak of sound, fast as a comet">
+        <div class="body">
+          <h3>ACE-Step 1.5 <code>acestep</code></h3>
+          <span class="tag">Fast, with the most controls</span>
+          <p>Exact song lengths, instrumentals, a "surprise me" mode, BPM and key.
+          Batuta proxies it to your own ACE-Step server.</p>
+          <div class="stats">
+            <div class="stat"><b>23 s</b><span>for 90 s, warm</span></div>
+            <div class="stat"><b>~3.5 GB</b><span>above resident</span></div>
+            <div class="stat"><b>72 %</b><span>lyrics sung</span></div>
+          </div>
+          <span class="lic">MIT</span>
+        </div>
+      </article>
+      <article class="engine yue2">
+        <img src="assets/engine-yue2.webp" width="560" height="560" alt="A teal waveform rising from an open music score">
+        <div class="body">
+          <h3>YuE2 3B <code>yue2</code></h3>
+          <span class="tag">The middle road</span>
+          <p>Plans the song as a score, then sings it. Close to real time, under
+          9 GB, and every lyric made it in. The length follows the lyrics.</p>
+          <div class="stats">
+            <div class="stat"><b>107 s</b><span>for 80 s</span></div>
+            <div class="stat"><b>8.3 GB</b><span>peak VRAM</span></div>
+            <div class="stat"><b>100 %</b><span>lyrics sung</span></div>
+          </div>
+          <span class="lic">Code Apache-2.0 · <strong>weights non-commercial</strong> (CC-BY-NC-4.0)</span>
+        </div>
+      </article>
+      <article class="engine heartmula">
+        <img src="assets/engine-heartmula.webp" width="560" height="560" alt="A coral ribbon of sound drawn into a heart">
+        <div class="body">
+          <h3>HeartMuLa 3B <code>heartmula</code></h3>
+          <span class="tag">Slow and careful</span>
+          <p>Strong lyric adherence and a warm sound, at about five times slower
+          than real time. Treats the requested length as a maximum.</p>
+          <div class="stats">
+            <div class="stat"><b>422 s</b><span>for 76 s</span></div>
+            <div class="stat"><b>13.2 GB</b><span>peak VRAM</span></div>
+            <div class="stat"><b>100 %</b><span>lyrics sung</span></div>
+          </div>
+          <span class="lic">Apache-2.0</span>
+        </div>
+      </article>
+    </div>
+    <p class="note">Weights download from Hugging Face on first use of each engine
+    (about 28 GB in all); Batuta does not redistribute them. YuE2's weights are for
+    non-commercial use; leave it out of <code>ENGINES</code> if that doesn't suit you.
+    <a href="https://github.com/michael-borck/batuta/blob/main/docs/engines.md">The full bake-off</a>.</p>
+  </div>
+</section>
+
+<section id="shared-gpu">
+  <div class="wrap gpu">
+    <div>
+      <h2>Made for a GPU you share</h2>
+      <p class="lead">A home or lab GPU is rarely doing one thing. Batuta assumes the
+      card is also running image generation, speech, or an LLM, and behaves accordingly.</p>
+      <div class="feats">
+        <div class="card"><h3>One engine at a time</h3>
+          <p>A request for another engine unloads the current one first. Batuta
+          never waits on itself.</p></div>
+        <div class="card"><h3>Unloads when idle</h3>
+          <p>After five quiet minutes the engine's process ends, and every byte of
+          VRAM and host RAM comes back.</p></div>
+        <div class="card"><h3>Says who holds the memory</h3>
+          <p>Not "out of memory", but "held by ComfyUI 11.2 GB, ACE-Step 5.0 GB",
+          read from the processes on the card.</p></div>
+        <div class="card"><h3>Borrows a second card</h3>
+          <p>For the engines you allow, after a wait you set, leaving a margin for
+          whoever owns that card.</p></div>
+        <div class="card"><h3>Its own venv per engine</h3>
+          <p>YuE2 and HeartMuLa pin different numpy and transformers. Each runs in
+          its own environment, so neither breaks the other.</p></div>
+        <div class="card"><h3>Progress you can show</h3>
+          <p>Every state is plain text in <code>progress_text</code>, ready to put in
+          front of a user.</p></div>
+      </div>
+    </div>
+    <div class="status" aria-label="Example progress messages for a YuE2 song on a busy card">
+      <div class="bar"><i></i><i></i><i></i><span>progress_text, as your app sees it</span></div>
+      <ol id="feed">
+        <li><span class="t">0 s</span><span class="m">queued</span></li>
+        <li class="wait"><span class="t">3 s</span><span class="m">waiting for 9 GB free VRAM on the RTX 4060 Ti (3.3 GB free; held by Voicebox 5.6 GB, Docling 1.2 GB)</span></li>
+        <li class="move"><span class="t">62 s</span><span class="m">loading YuE2 3B on the RTX 3090 (about a minute; longer on first use)</span></li>
+        <li><span class="t">127 s</span><span class="m">nar 18/32</span></li>
+        <li><span class="t">130 s</span><span class="m">nar 32/32</span></li>
+        <li><span class="t">161 s</span><span class="m">vae 1/1</span></li>
+        <li class="done"><span class="t">173 s</span><span class="m">done</span></li>
+      </ol>
+      <p class="cap">A real run: the 4060 Ti was full, so after a minute YuE2 borrowed
+      the 3090, with 4 GB left over for the image server.</p>
+    </div>
+  </div>
+</section>
+
+<section id="run">
+  <div class="wrap">
+    <h2>Run it</h2>
+    <p class="lead">You need Docker with the NVIDIA Container Toolkit, a GPU with 9 GB
+    free for YuE2 (14 GB for HeartMuLa), and about 30 GB of disk, ideally SSD, for weights.</p>
+    <div class="steps">
+      <div class="step"><div>
+        <h3>Build the image</h3>
+        <div class="term">
+          <button data-copy="git clone https://github.com/michael-borck/batuta && cd batuta && docker build -t batuta .">copy</button>
+          <div class="lin"><span class="p">$</span> git clone https://github.com/michael-borck/batuta &amp;&amp; cd batuta</div>
+          <div class="lin"><span class="p">$</span> docker build -t batuta .   <span class="c"># ~9 GB: two CUDA stacks, stored once</span></div>
+        </div>
+      </div></div>
+      <div class="step"><div>
+        <h3>Start it</h3>
+        <div class="term">
+          <button data-copy='mkdir -p models data && docker run -d --name batuta --gpus &apos;"device=0"&apos; -p 8003:8003 --user "$(id -u):$(id -g)" -v "$PWD/models:/models" -v "$PWD/data:/data" -v /proc:/host/proc:ro -e ACESTEP_URL=http://my-acestep:8002 batuta'>copy</button>
+          <div class="lin"><span class="p">$</span> mkdir -p models data</div>
+          <div class="lin"><span class="p">$</span> docker run -d --name batuta --gpus '"device=0"' -p 8003:8003 \</div>
+          <div class="lin">    --user "$(id -u):$(id -g)" \</div>
+          <div class="lin">    -v "$PWD/models:/models" -v "$PWD/data:/data" \</div>
+          <div class="lin">    -v /proc:/host/proc:ro \            <span class="c"># optional: name who holds the VRAM</span></div>
+          <div class="lin">    -e ACESTEP_URL=http://my-acestep:8002 \   <span class="c"># optional</span></div>
+          <div class="lin">    batuta</div>
+        </div>
+        <p>Without <code>ACESTEP_URL</code> it serves YuE2 and HeartMuLa only. Set
+        <code>API_KEY</code> to require a Bearer token.
+        <a href="https://github.com/michael-borck/batuta/blob/main/docs/configuration.md">All settings</a>.</p>
+      </div></div>
+      <div class="step"><div>
+        <h3>Ask for a song</h3>
+        <div class="term">
+          <div class="lin"><span class="p">$</span> curl -s localhost:8003/v1/models   <span class="c"># engines and what each honours</span></div>
+          <div class="lin"><span class="p">$</span> curl -s -X POST localhost:8003/release_task -H 'Content-Type: application/json' \</div>
+          <div class="lin">    -d '{"model":"yue2","prompt":"indie pop","lyrics":"[Verse]\nla la la"}'</div>
+        </div>
+        <p>Or use a client: <a href="https://github.com/michael-borck/canturia">Canturía</a>
+        writes lyrics and lets you pick the engine.</p>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Batuta · MIT</span>
+    <a href="https://github.com/michael-borck/batuta">GitHub</a>
+    <a href="https://github.com/michael-borck/batuta/blob/main/docs/api.md">API</a>
+    <a href="https://github.com/michael-borck/batuta/blob/main/docs/configuration.md">Configuration</a>
+    <a href="https://github.com/michael-borck/batuta/blob/main/docs/engines.md">Engines</a>
+    <span class="end">Artwork made with <a href="https://limn.borck.dev">Limn</a> ·
+    <em>batuta</em>: a conductor's baton</span>
+  </div>
+</footer>
+
+<script>
+"use strict";
+// Replay the progress feed when it scrolls into view, the way a polling client
+// would see it. Everything is visible without JavaScript or with reduced motion.
+(function () {
+  const items = [...document.querySelectorAll("#feed li")];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (still || !("IntersectionObserver" in window)) { items.forEach(li => li.classList.add("on")); return; }
+  let timer = null;
+  const play = () => {
+    items.forEach(li => li.classList.remove("on"));
+    let i = 0;
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (i < items.length) items[i++].classList.add("on");
+      else if (i++ > items.length + 6) { i = 0; items.forEach(li => li.classList.remove("on")); }
+    }, 700);
+  };
+  new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) play(); else clearInterval(timer);
+  }), { threshold: .3 }).observe(document.getElementById("feed"));
+
+  document.querySelectorAll("button[data-copy]").forEach(btn => {
+    btn.onclick = async () => {
+      try { await navigator.clipboard.writeText(btn.dataset.copy);
+            btn.textContent = "copied!"; setTimeout(() => btn.textContent = "copy", 1500); }
+      catch (e) {}
+    };
+  });
+})();
+</script>
+</body>
+</html>

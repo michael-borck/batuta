@@ -117,8 +117,8 @@ class HeartMuLa:
             dtype={"mula": torch.bfloat16, "codec": torch.float32},
             version="3B",
             # Loads each module only while it is needed. Measured peak 13.2 GB
-            # with this on; without it both stay resident, which a 16 GB card
-            # shared with Voicebox cannot afford.
+            # with this on; without it both stay resident, which a shared 16 GB
+            # card cannot afford.
             lazy_load=os.environ.get("HEARTMULA_LAZY_LOAD", "true") == "true",
         )
 

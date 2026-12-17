@@ -1,0 +1,33 @@
+# Batuta with an existing ACE-Step server. Create ./models and ./data first, so
+# they belong to you rather than root, then: UID=$(id -u) GID=$(id -g) docker compose up -d
+services:
+  batuta:
+    build: ..
+    image: batuta:local
+    container_name: batuta
+    user: "${UID:-1000}:${GID:-1000}"
+    ports: ["8003:8003"]
+    volumes:
+      - ./models:/models          # ~30 GB of weights; an SSD, ideally
+      - ./data:/data              # finished songs, kept RETENTION_HOURS
+      - /proc:/host/proc:ro       # optional: name who holds the VRAM
+    environment:
+      ACESTEP_URL: http://ace-step:8002   # remove to run only YuE2 and HeartMuLa
+      # ENGINES: acestep,yue2,heartmula
+      # DEFAULT_ENGINE: acestep
+      # API_KEY: change-me
+      # PRIMARY_GPU: GPU-aaaa…            # nvidia-smi -L
+      # FALLBACK_GPU: GPU-bbbb…           # and add it to device_ids below
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+    restart: unless-stopped

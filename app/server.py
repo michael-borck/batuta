@@ -1,8 +1,9 @@
-"""Song gateway HTTP server.
+"""Batuta's HTTP server.
 
 ACE-Step's REST API in front of three engines:
 
-  * ``acestep``   proxied to the ACE-Step service, which has its own GPU and queue;
+  * ``acestep``   proxied to an ACE-Step server (ACESTEP_URL), which has its own
+                  GPU and queue;
   * ``yue2``      a local worker process on this container's GPU;
   * ``heartmula`` likewise.
 
@@ -20,6 +21,8 @@ client pointed here instead of at ACE-Step loses nothing.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 import json
 import os
 import shutil
@@ -38,19 +41,31 @@ sys.path.insert(0, str(Path(__file__).parent))
 import core  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# settings (all from the environment, set by Puente's compose fragment)
+# settings, all from the environment (docs/configuration.md)
 # ---------------------------------------------------------------------------
 
-ACESTEP_URL = os.environ.get("ACESTEP_URL", "http://ace-step:8002").rstrip("/")
-DEFAULT_ENGINE = os.environ.get("DEFAULT_ENGINE", core.ACESTEP)
-ENABLED = {e.strip() for e in os.environ.get("ENGINES", "acestep,yue2,heartmula").split(",") if e.strip()}
+#: Where an ACE-Step 1.5 API server answers. Empty means no ACE-Step: the
+#: "acestep" engine is off and unknown routes are not proxied.
+ACESTEP_URL = os.environ.get("ACESTEP_URL", "").rstrip("/")
+_DEFAULT_ENGINES = ("acestep," if ACESTEP_URL else "") + "yue2,heartmula"
+ENABLED = {e.strip() for e in os.environ.get("ENGINES", _DEFAULT_ENGINES).split(",") if e.strip()}
+DEFAULT_ENGINE = os.environ.get("DEFAULT_ENGINE", core.ACESTEP if core.ACESTEP in ENABLED else "yue2")
+#: When set, every route except /health needs it, as a Bearer token or as the
+#: password of HTTP Basic auth (any user name). The two forms ACE-Step clients
+#: such as Canturia already send.
+API_KEY = os.environ.get("API_KEY", "")
+
+if core.ACESTEP in ENABLED and not ACESTEP_URL:
+    raise SystemExit("ENGINES includes acestep, so set ACESTEP_URL to your ACE-Step API server")
+if DEFAULT_ENGINE not in ENABLED:
+    raise SystemExit(f"DEFAULT_ENGINE={DEFAULT_ENGINE} is not one of ENGINES={','.join(sorted(ENABLED))}")
 IDLE_UNLOAD_SECS = float(os.environ.get("IDLE_UNLOAD_SECS", "300"))
 VRAM_WAIT_SECS = float(os.environ.get("VRAM_WAIT_SECS", "600"))
 LOAD_TIMEOUT_SECS = float(os.environ.get("LOAD_TIMEOUT_SECS", "3600"))
 JOB_TIMEOUT_SECS = float(os.environ.get("JOB_TIMEOUT_SECS", "3600"))
 RETENTION_HOURS = float(os.environ.get("RETENTION_HOURS", "24"))
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "/data/outputs")).resolve()
-WORKER = Path(__file__).parent / "worker.py"
+WORKER = Path(os.environ.get("WORKER_SCRIPT", str(Path(__file__).parent / "worker.py")))
 #: The card the engines load on, and an optional borrowed card for when it is
 #: full. UUIDs, because both are visible in this container and an index would
 #: be the container's own numbering.
@@ -60,6 +75,9 @@ FALLBACK_ENGINES = {e.strip() for e in os.environ.get("FALLBACK_ENGINES", "yue2"
 FALLBACK_MARGIN_GB = float(os.environ.get("FALLBACK_MARGIN_GB", "4"))
 FALLBACK_AFTER_SECS = float(os.environ.get("FALLBACK_AFTER_SECS", "60"))
 HOST_PROC = os.environ.get("HOST_PROC", "/host/proc")
+#: Extra "pattern=Name" pairs, separated by ";", matched against GPU process
+#: command lines before the built-in table. For services only your host runs.
+core.GPU_OWNERS[:0] = core.parse_owner_patterns(os.environ.get("GPU_OWNERS", ""))
 PYTHONS = {
     "yue2": os.environ.get("YUE2_PYTHON", "/opt/yue2/.venv/bin/python"),
     "heartmula": os.environ.get("HEARTMULA_PYTHON", "/opt/heartmula/.venv/bin/python"),
@@ -67,7 +85,7 @@ PYTHONS = {
 
 
 def log(msg: str) -> None:
-    print(f"[gateway] {time.strftime('%H:%M:%S')} {msg}", flush=True)
+    print(f"[batuta] {time.strftime('%H:%M:%S')} {msg}", flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -100,9 +118,8 @@ def _cmdline(pid: str) -> str:
 async def gpu_states() -> dict[str, core.GpuState]:
     """Free memory and holders for each card this container can see, by UUID.
 
-    Other services share the cards (Voicebox and Docling on the 4060 Ti,
-    ComfyUI, Ollama and ACE-Step on the 3090), so the gateway asks the driver
-    rather than assuming a card is its own. Empty if the driver cannot be read.
+    Other services usually share the cards (TTS, image generation, an LLM
+    server), so Batuta asks the driver rather than assuming a card is its own. Empty if the driver cannot be read.
     """
     try:
         cards = await _smi("--query-gpu=uuid,name,memory.free")
@@ -153,7 +170,7 @@ class Worker:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             # Worker diagnostics (load progress, tracebacks) go straight to the
-            # container log, where `docker logs puente-song-gateway` shows them.
+            # container log, where `docker logs batuta` shows them.
             stderr=None,
             # A song model's state is not worth a 64 KiB line limit.
             limit=1 << 20,
@@ -361,10 +378,13 @@ class EngineManager:
         return dest
 
     async def _duration(self, path: Path) -> float | None:
-        proc = await asyncio.create_subprocess_exec(
-            "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path),
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            return None
         out, _ = await proc.communicate()
         try:
             return round(float(out.decode().strip()), 2)
@@ -399,9 +419,11 @@ async def lifespan(app: FastAPI):
     # Outputs from a previous run cannot be served: the task table is in memory.
     for stale in OUTPUT_DIR.glob("gw-*"):
         shutil.rmtree(stale, ignore_errors=True)
-    http = httpx.AsyncClient(base_url=ACESTEP_URL, timeout=httpx.Timeout(120, connect=5))
+    http = httpx.AsyncClient(base_url=ACESTEP_URL or "http://acestep.invalid", timeout=httpx.Timeout(120, connect=5))
     runners = [asyncio.create_task(manager.run()), asyncio.create_task(manager.housekeeping())]
-    log(f"engines: {sorted(ENABLED)}, default {DEFAULT_ENGINE}, acestep at {ACESTEP_URL}")
+    log(f"engines: {sorted(ENABLED)}, default {DEFAULT_ENGINE}"
+        + (f", acestep at {ACESTEP_URL}" if core.ACESTEP in ENABLED else "")
+        + (", API key required" if API_KEY else ""))
     yield
     for r in runners:
         r.cancel()
@@ -410,7 +432,29 @@ async def lifespan(app: FastAPI):
     await http.aclose()
 
 
-app = FastAPI(title="Puente song gateway", lifespan=lifespan)
+app = FastAPI(title="Batuta", lifespan=lifespan)
+
+
+def _authorised(request: Request) -> bool:
+    header = request.headers.get("authorization", "")
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() == "bearer":
+        return hmac.compare_digest(value.strip(), API_KEY)
+    if scheme.lower() == "basic":
+        try:
+            _, _, password = base64.b64decode(value.strip()).decode().partition(":")
+        except Exception:
+            return False
+        return hmac.compare_digest(password, API_KEY)
+    return False
+
+
+@app.middleware("http")
+async def require_key(request: Request, call_next):
+    if API_KEY and request.url.path != "/health" and not _authorised(request):
+        return JSONResponse(core.envelope(None, code=401, error="API key required"),
+                            status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    return await call_next(request)
 
 
 def ace_error(status: int, message: str) -> JSONResponse:
@@ -426,8 +470,11 @@ async def forward(request: Request, path: str, body: bytes | None = None) -> Res
             request.method, "/" + path,
             params=request.query_params,
             content=body if body is not None else await request.body(),
+            # Batuta's own key is not ACE-Step's: forward Authorization only
+            # when Batuta is not using it.
             headers={k: v for k, v in request.headers.items()
-                     if k.lower() in ("content-type", "authorization", "accept")},
+                     if k.lower() in ("content-type", "accept")
+                     or (k.lower() == "authorization" and not API_KEY)},
             timeout=None if path.startswith("v1/audio") else 120,
         )
     except httpx.HTTPError as exc:
@@ -498,7 +545,7 @@ async def audio(request: Request, path: str = "") -> Response:
 async def health() -> Response:
     data: dict[str, Any] = {
         "status": "ok",
-        "service": "Puente song gateway",
+        "service": "Batuta",
         "engines": sorted(ENABLED),
         "default_engine": DEFAULT_ENGINE,
         "loaded_engine": manager.loaded,

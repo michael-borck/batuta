@@ -1,2 +1,8 @@
+.venv/
+tests/
+landing/
+eval/
+docs/
+.git/
 __pycache__/
 *.pyc

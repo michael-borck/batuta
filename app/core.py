@@ -1,13 +1,13 @@
-"""Song gateway: the logic that does not need a web framework.
+"""Batuta: the logic that does not need a web framework.
 
-The gateway speaks ACE-Step 1.5's REST API (``/release_task``,
+Batuta speaks ACE-Step 1.5's REST API (``/release_task``,
 ``/query_result``, ``/v1/audio``) so that clients built for ACE-Step, Canturia
 first among them, can choose another engine by setting ``model`` and change
 nothing else. This module holds the parts worth unit-testing: engine
 resolution, request translation and ACE-Step's response envelope. ``server.py``
 wires them to HTTP and to the worker processes.
 
-Stdlib only, so Puente's own test suite can import it without FastAPI.
+Stdlib only, so the tests can import it without FastAPI or torch.
 """
 
 from __future__ import annotations
@@ -100,11 +100,11 @@ def resolve_engine(body: dict[str, Any], default_engine: str, enabled: set[str])
         model = default_engine
     if model in ENGINES:
         if model not in enabled:
-            raise RequestError(f"Engine '{model}' is not enabled on this gateway")
+            raise RequestError(f"Engine '{model}' is not enabled on this server")
         return model
     if ACESTEP not in enabled:
         raise RequestError(
-            f"Model '{model}' would be served by ACE-Step, which is not enabled on this gateway"
+            f"Model '{model}' would be served by ACE-Step, which is not enabled on this server"
         )
     return ACESTEP
 
@@ -261,7 +261,7 @@ def task_item(task: Task) -> dict[str, Any]:
         "wave": "",
         "status": task.status,
         "create_time": int(task.created),
-        "env": "song-gateway",
+        "env": "batuta",
         "prompt": task.job.style,
         "lyrics": task.job.lyrics,
         "progress": task.progress,
@@ -288,7 +288,7 @@ def unknown_task_item(task_id: str) -> dict[str, Any]:
         "status": 2,
         "result": json.dumps(
             [{"file": "", "status": 2, "stage": "failed",
-              "error": "Unknown task id (the gateway may have restarted)"}]
+              "error": "Unknown task id (Batuta may have restarted)"}]
         ),
         "progress_text": "",
     }
@@ -303,7 +303,7 @@ def engine_listing(enabled: set[str], loaded: str | None) -> list[dict[str, Any]
         out.append({
             "id": name,
             "object": "model",
-            "owned_by": "song-gateway",
+            "owned_by": "batuta",
             "label": spec.label,
             "licence": spec.licence,
             "loaded": loaded == name,
@@ -325,11 +325,12 @@ def engine_listing(enabled: set[str], loaded: str | None) -> list[dict[str, Any]
 # ---------------------------------------------------------------------------
 
 #: Command-line fragments of GPU processes on this host -> the service they are.
-#: First match wins, so specific patterns come before general ones. Taken from
-#: the processes actually running on the Puente host (2026-12-17).
+#: First match wins, so specific patterns come before general ones. These are
+#: common self-hosted AI services; add your own with GPU_OWNERS (see
+#: parse_owner_patterns), which are checked first.
 GPU_OWNERS: list[tuple[str, str]] = [
-    ("worker.py yue2", "song gateway (YuE2)"),
-    ("worker.py heartmula", "song gateway (HeartMuLa)"),
+    ("worker.py yue2", "Batuta (YuE2)"),
+    ("worker.py heartmula", "Batuta (HeartMuLa)"),
     ("acestep.api_server", "ACE-Step"),
     ("--port 8188", "ComfyUI"),
     ("comfyui", "ComfyUI"),
@@ -341,6 +342,20 @@ GPU_OWNERS: list[tuple[str, str]] = [
     ("llama-server", "llama.cpp"),
     ("local-ai", "LocalAI"),
 ]
+
+
+def parse_owner_patterns(text: str) -> list[tuple[str, str]]:
+    """'my-tts=Piper;train.py=Training' -> [("my-tts", "Piper"), ...].
+
+    Malformed pairs are skipped rather than fatal: a typo should cost a
+    friendly name, not the server.
+    """
+    out = []
+    for pair in text.split(";"):
+        pattern, sep, name = pair.partition("=")
+        if sep and pattern.strip() and name.strip():
+            out.append((pattern.strip(), name.strip()))
+    return out
 
 
 def owner_name(cmdline: str, pid: int | None = None) -> str:
@@ -387,7 +402,7 @@ def choose_gpu(
     """'primary', 'fallback', or None to keep waiting.
 
     The primary card is used whenever the engine fits. The fallback is a
-    borrowed card (on this host the 3090, which ComfyUI works), so it is used
+    borrowed card (typically one an image or LLM server works), so it is used
     only for engines allowed there, only after waiting `fallback_after`
     seconds for the primary, and only with `margin_gb` left over, because the
     card's owner sizes its own work by what is free when its next job starts.
@@ -436,7 +451,7 @@ def vram_shortfall_message(
 ACESTEP_LISTING = {
     "id": ACESTEP,
     "object": "model",
-    "owned_by": "song-gateway",
+    "owned_by": "batuta",
     "label": "ACE-Step 1.5",
     "licence": "MIT",
     "capabilities": {
