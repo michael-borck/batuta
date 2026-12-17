@@ -57,6 +57,7 @@ an RTX 3090), with the lyrics checked by Whisper large-v3:
 
 ACE-Step is the fast one with the most controls. YuE2 is the middle road: under
 9 GB, close to real time, every lyric sung. HeartMuLa is slow and careful.
+Hear all three songs at [batuta.borck.dev](https://batuta.borck.dev/#engines).
 More in [docs/engines.md](docs/engines.md).
 
 **YuE2's weights are licensed for non-commercial use only.** Batuta downloads

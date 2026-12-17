@@ -107,6 +107,21 @@
   .stat b { display: block; font-size: 1.05rem; color: var(--ink); }
   .stat span { font-size: .72rem; color: var(--muted); }
   .engine .lic { font-size: .78rem; color: var(--muted); }
+  .engine audio { width: 100%; height: 38px; color-scheme: dark; margin-top: .3rem; }
+  .engine .listen { font-size: .74rem; color: var(--muted); }
+
+  /* the shared prompt, above the three songs */
+  .prompt { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap: 1.2rem;
+            background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+            padding: 1.1rem 1.3rem; margin-bottom: 1.3rem; }
+  @media (max-width: 760px) { .prompt { grid-template-columns: 1fr; } }
+  .prompt h3 { font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+               font-weight: 600; margin-bottom: .35rem; }
+  .prompt p { font-size: .92rem; }
+  .prompt details summary { cursor: pointer; font-size: .92rem; }
+  .prompt pre { font: .84rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                color: #c9cfe4; white-space: pre-wrap; margin-top: .5rem; columns: 2; column-gap: 1.5rem; }
+  @media (max-width: 560px) { .prompt pre { columns: 1; } }
   .engine .lic strong { color: var(--coral); font-weight: 600; }
   .note { color: var(--muted); font-size: .84rem; margin-top: 1.2rem; max-width: 50rem; }
 
@@ -218,9 +233,45 @@
 <section id="engines">
   <div class="wrap">
     <h2>Three engines, each good at something</h2>
-    <p class="lead">The same lyrics and style through each engine, with the lyrics
-    checked by Whisper. YuE2 and HeartMuLa ran on a 16 GB RTX 4060 Ti, ACE-Step on an
-    RTX 3090.</p>
+    <p class="lead">Listen for yourself: the same lyrics and style through each engine,
+    one take each, unpicked. The lyrics were checked by transcribing each song with
+    Whisper. YuE2 and HeartMuLa ran on a 16 GB RTX 4060 Ti, ACE-Step on an RTX 3090.</p>
+    <div class="prompt">
+      <div>
+        <h3>Style</h3>
+        <p>English, upbeat indie pop, warm female vocal, jangly electric guitar, bright
+        synths, punchy drums, catchy chorus, 112 BPM</p>
+      </div>
+      <div>
+        <h3>Lyrics</h3>
+        <details>
+          <summary>Two verses, two choruses</summary>
+<pre>[Verse]
+Coffee cups and open books
+Window light on paper hooks
+Every question that I ask
+Peels another little mask
+
+[Chorus]
+We are learning how to fly
+Drawing maps across the sky
+Every answer that we find
+Opens doors inside the mind
+
+[Verse]
+Chalk dust dancing in the sun
+Starting over, just begun
+Every mistake I make today
+Shows me there's another way
+
+[Chorus]
+We are learning how to fly
+Drawing maps across the sky
+Every answer that we find
+Opens doors inside the mind</pre>
+        </details>
+      </div>
+    </div>
     <div class="engines">
       <article class="engine acestep">
         <img src="assets/engine-acestep.webp" width="560" height="560" alt="An amber streak of sound, fast as a comet">
@@ -229,6 +280,8 @@
           <span class="tag">Fast, with the most controls</span>
           <p>Exact song lengths, instrumentals, a "surprise me" mode, BPM and key.
           Batuta proxies it to your own ACE-Step server.</p>
+          <audio controls preload="none" src="assets/song-acestep.mp3"></audio>
+          <span class="listen">90 s, as asked · listen for the missing first verse</span>
           <div class="stats">
             <div class="stat"><b>23 s</b><span>for 90 s, warm</span></div>
             <div class="stat"><b>~3.5 GB</b><span>above resident</span></div>
@@ -244,6 +297,8 @@
           <span class="tag">The middle road</span>
           <p>Plans the song as a score, then sings it. Close to real time, under
           9 GB, and every lyric made it in. The length follows the lyrics.</p>
+          <audio controls preload="none" src="assets/song-yue2.mp3"></audio>
+          <span class="listen">80 s · length chosen by YuE2</span>
           <div class="stats">
             <div class="stat"><b>107 s</b><span>for 80 s</span></div>
             <div class="stat"><b>8.3 GB</b><span>peak VRAM</span></div>
@@ -259,6 +314,8 @@
           <span class="tag">Slow and careful</span>
           <p>Strong lyric adherence and a warm sound, at about five times slower
           than real time. Treats the requested length as a maximum.</p>
+          <audio controls preload="none" src="assets/song-heartmula.mp3"></audio>
+          <span class="listen">76 s · length chosen by HeartMuLa</span>
           <div class="stats">
             <div class="stat"><b>422 s</b><span>for 76 s</span></div>
             <div class="stat"><b>13.2 GB</b><span>peak VRAM</span></div>
@@ -268,9 +325,11 @@
         </div>
       </article>
     </div>
-    <p class="note">Weights download from Hugging Face on first use of each engine
-    (about 28 GB in all); Batuta does not redistribute them. YuE2's weights are for
-    non-commercial use; leave it out of <code>ENGINES</code> if that doesn't suit you.
+    <p class="note">Songs are the engines' raw output, re-encoded to 128 kbps MP3 and
+    shared under CC BY 4.0, except that the YuE2 song inherits its weights'
+    non-commercial terms. Weights download from Hugging Face on first use of each
+    engine (about 28 GB in all); Batuta does not redistribute them. Leave
+    <code>yue2</code> out of <code>ENGINES</code> if its terms don't suit you.
     <a href="https://github.com/michael-borck/batuta/blob/main/docs/engines.md">The full bake-off</a>.</p>
   </div>
 </section>
