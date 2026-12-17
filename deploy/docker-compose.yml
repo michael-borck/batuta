@@ -8,12 +8,13 @@ services:
     user: "${UID:-1000}:${GID:-1000}"
     ports: ["8003:8003"]
     volumes:
-      - ./models:/models          # ~30 GB of weights; an SSD, ideally
+      - ./models:/models          # ~42 GB of weights; an SSD, ideally
       - ./data:/data              # finished songs, kept RETENTION_HOURS
       - /proc:/host/proc:ro       # optional: name who holds the VRAM
     environment:
-      ACESTEP_URL: http://ace-step:8002   # remove to run only YuE2 and HeartMuLa
-      # ENGINES: acestep,yue2,heartmula
+      ACESTEP_URL: http://ace-step:8002   # remove to run only the local engines
+      HF_TOKEN: ${HF_TOKEN:-}             # Stable Audio's gated weights, first download only
+      # ENGINES: acestep,yue2,heartmula,stable-audio,stable-audio-fast
       # DEFAULT_ENGINE: acestep
       # API_KEY: change-me
       # PRIMARY_GPU: GPU-aaaa…            # nvidia-smi -L

@@ -64,6 +64,69 @@ def test_instrumental_is_refused_for_local_engines():
         core.translate({**BODY, "lyrics": "[Instrumental]"}, "heartmula")
 
 
+INSTRUMENTAL = {"prompt": "lo-fi beat, Rhodes piano", "lyrics": "[Instrumental]"}
+
+
+@pytest.mark.parametrize("engine", ["stable-audio", "stable-audio-fast"])
+def test_stable_audio_makes_instrumentals(engine):
+    job = core.translate({**INSTRUMENTAL, "audio_duration": 45}, engine)
+    assert job.lyrics == "" and job.duration == 45 and job.style == INSTRUMENTAL["prompt"]
+
+
+@pytest.mark.parametrize("engine", ["stable-audio", "stable-audio-fast"])
+def test_stable_audio_refuses_lyrics(engine):
+    with pytest.raises(core.RequestError, match="instrumentals only"):
+        core.translate({**BODY}, engine)
+
+
+def test_instrumental_flag_counts_as_instrumental():
+    job = core.translate({"prompt": "ambient", "lyrics": "", "instrumental": True}, "stable-audio")
+    assert job.lyrics == ""
+    with pytest.raises(core.RequestError, match="'stable-audio'"):
+        core.translate({**BODY, "instrumental": True}, "yue2")
+
+
+def test_stable_audio_duration_has_a_default_and_a_ceiling():
+    assert core.translate(INSTRUMENTAL, "stable-audio").duration == 30
+    assert core.translate({**INSTRUMENTAL, "audio_duration": 380}, "stable-audio").duration == 380
+    with pytest.raises(core.RequestError, match="120 seconds"):
+        core.translate({**INSTRUMENTAL, "audio_duration": 121}, "stable-audio-fast")
+    # Engines without a default still leave the length to the model.
+    no_length = {k: v for k, v in BODY.items() if k != "audio_duration"}
+    assert core.translate(no_length, "heartmula").duration is None
+
+
+def test_refusal_names_every_instrumental_engine():
+    with pytest.raises(core.RequestError) as err:
+        core.translate({**BODY, "lyrics": "[Instrumental]"}, "heartmula")
+    for name in ("acestep", "stable-audio", "stable-audio-fast"):
+        assert f"'{name}'" in str(err.value)
+
+
+def test_stable_audio_workers_are_named_apart():
+    core_owner = core.owner_name
+    assert core_owner("/opt/stable-audio/.venv/bin/python /app/worker.py stable-audio-fast") == \
+        "Batuta (Stable Audio 3 Small)"
+    assert core_owner("/opt/stable-audio/.venv/bin/python /app/worker.py stable-audio") == \
+        "Batuta (Stable Audio 3 Medium)"
+
+
+def test_listing_says_which_engines_take_lyrics():
+    listing = {m["id"]: m for m in core.engine_listing(set(core.ENGINES), None)}
+    assert listing["stable-audio"]["capabilities"]["lyrics"] is False
+    assert listing["stable-audio"]["capabilities"]["instrumental"] is True
+    assert listing["stable-audio-fast"]["max_duration"] == 120
+    assert listing["yue2"]["capabilities"]["lyrics"] is True
+    assert core.ACESTEP_LISTING["capabilities"]["lyrics"] is True
+
+
+def test_stable_audio_carries_its_required_attribution():
+    listing = {m["id"]: m for m in core.engine_listing(set(core.ENGINES), None)}
+    assert listing["stable-audio"]["attribution"] == "Powered by Stability AI"
+    assert listing["stable-audio-fast"]["attribution"] == "Powered by Stability AI"
+    assert listing["heartmula"]["attribution"] == ""
+
+
 def test_non_text2music_tasks_are_refused():
     with pytest.raises(core.RequestError, match="text2music"):
         core.translate({**BODY, "task_type": "cover"}, "yue2")

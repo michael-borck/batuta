@@ -1,10 +1,12 @@
 """One song engine, loaded once, serving jobs over JSON lines.
 
-Run with the engine's own interpreter, because YuE2 and HeartMuLa pin
-different numpy and transformers versions and cannot share a venv:
+Run with the engine's own interpreter, because the engines pin different
+numpy and transformers versions and cannot share a venv:
 
     /opt/yue2/.venv/bin/python worker.py yue2
     /opt/heartmula/.venv/bin/python worker.py heartmula
+    /opt/stable-audio/.venv/bin/python worker.py stable-audio
+    /opt/stable-audio/.venv/bin/python worker.py stable-audio-fast
 
 Protocol: one JSON object per line. Jobs arrive on stdin. Events leave on the
 file descriptor that was stdout at start-up. Before loading anything, fd 1 is
@@ -150,7 +152,74 @@ class HeartMuLa:
         return out
 
 
-ENGINES = {"yue2": YuE2, "heartmula": HeartMuLa}
+# ---------------------------------------------------------------------------
+# Stable Audio 3 (instrumentals)
+# ---------------------------------------------------------------------------
+
+
+class StableAudio:
+    """Stable Audio 3 Medium or Small. Instrumental only: the gateway has
+    already refused lyrics, so ``job["lyrics"]`` is ignored here."""
+
+    #: Batuta engine name -> (stable_audio_3 model name, Hugging Face repo).
+    VARIANTS = {
+        "stable-audio": ("medium", "stabilityai/stable-audio-3-medium"),
+        "stable-audio-fast": ("small-music", "stabilityai/stable-audio-3-small-music"),
+    }
+
+    def __init__(self, engine: str) -> None:
+        name, repo = self.VARIANTS[engine]
+        # The repos are gated: a first download needs HF_TOKEN from an account
+        # that accepted the licence. Once cached, go offline, because a gated
+        # repo refuses even the freshness check to a client without a token.
+        if self._cached(repo) and not os.environ.get("HF_TOKEN"):
+            os.environ["HF_HUB_OFFLINE"] = "1"
+        import torch
+
+        from stable_audio_3 import StableAudioModel
+
+        self.torch = torch
+        self.model = StableAudioModel.from_pretrained(name)
+        self.sample_rate = self.model.model.sample_rate
+
+    @staticmethod
+    def _cached(repo: str) -> bool:
+        hub = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
+        snaps = hub / f"models--{repo.replace('/', '--')}" / "snapshots"
+        return any(
+            (s / "model.safetensors").exists() and (s / "t5gemma-b-b-ul2" / "model.safetensors").exists()
+            for s in snaps.glob("*")
+        )
+
+    def generate(self, job: dict, report) -> str:
+        import soundfile as sf
+
+        torch = self.torch
+        report("generating", None)
+        seed = int(job["seed"]) if job.get("seed") is not None else -1
+        with torch.no_grad():
+            audio = self.model.generate(
+                prompt=job["style"], duration=float(job.get("duration") or 30), seed=seed
+            )
+        wav = (audio[0] if audio.dim() == 3 else audio).float().cpu()
+        # Peak-normalise to -1 dBFS, as Stability's examples do (to 0 dBFS),
+        # leaving headroom for the lossy encode that follows.
+        wav = wav / wav.abs().max().clamp(min=1e-6) * 0.891
+        out = str(Path(job["out"]).with_suffix(".wav"))
+        sf.write(out, wav.T.numpy(), self.sample_rate)
+        # Hand the generation's scratch memory back to the card: the weights
+        # stay loaded, but other services sharing it get the rest.
+        del audio, wav
+        torch.cuda.empty_cache()
+        return out
+
+
+ENGINES = {
+    "yue2": YuE2,
+    "heartmula": HeartMuLa,
+    "stable-audio": lambda: StableAudio("stable-audio"),
+    "stable-audio-fast": lambda: StableAudio("stable-audio-fast"),
+}
 
 
 def main() -> int:

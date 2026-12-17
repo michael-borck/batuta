@@ -31,6 +31,7 @@ def make_app(monkeypatch, tmp_path):
             "WORKER_SCRIPT": str(FAKE_WORKER),
             "YUE2_PYTHON": sys.executable,
             "HEARTMULA_PYTHON": sys.executable,
+            "STABLE_AUDIO_PYTHON": sys.executable,
             "ACESTEP_URL": "http://ace.test",
         }
         base.update(env)
@@ -92,6 +93,22 @@ def test_local_engine_end_to_end(make_app):
     assert client.get("/health").json()["data"]["loaded_engine"] == "yue2"
 
 
+def test_instrumental_engine_end_to_end(make_app):
+    _, client = make_app()
+    tid = client.post("/release_task", json={"model": "stable-audio-fast", "prompt": "lo-fi beat",
+                                             "lyrics": "[Instrumental]", "audio_format": "wav"}).json()["data"]["task_id"]
+    item = _wait(client, tid)
+    assert item["status"] == 1
+    assert json.loads(item["result"])[0]["metas"]["engine"] == "stable-audio-fast"
+    assert client.get("/health").json()["data"]["loaded_engine"] == "stable-audio-fast"
+
+
+def test_lyrics_to_an_instrumental_engine_are_a_400(make_app):
+    _, client = make_app()
+    r = client.post("/release_task", json={"model": "stable-audio", "prompt": "pop", "lyrics": LYRICS})
+    assert r.status_code == 400 and "instrumentals only" in r.json()["error"]
+
+
 def test_engine_error_fails_the_task_with_its_reason(make_app):
     _, client = make_app()
     tid = client.post("/release_task", json={"model": "yue2", "prompt": "fail", "lyrics": LYRICS}).json()["data"]["task_id"]
@@ -134,7 +151,8 @@ def test_models_lists_engines_with_capabilities(make_app):
     _, client = make_app()
     body = client.get("/v1/models").json()
     ids = [m["id"] for m in body["data"] if "capabilities" in m]
-    assert ids[0] == "acestep" and {"yue2", "heartmula"} <= set(ids)
+    assert ids[0] == "acestep"
+    assert {"yue2", "heartmula", "stable-audio", "stable-audio-fast"} <= set(ids)
     assert body["default"] == "acestep"
 
 

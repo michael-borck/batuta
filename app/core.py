@@ -25,6 +25,11 @@ from urllib.parse import quote
 ACESTEP = "acestep"
 
 
+#: The Stability AI Community License (section IV.a) requires a service that
+#: makes the model available to others to display this prominently.
+STABILITY_ATTRIBUTION = "Powered by Stability AI"
+
+
 @dataclass(frozen=True)
 class Engine:
     """What a local engine can do. Served at /v1/models so a client can grey
@@ -40,6 +45,16 @@ class Engine:
     supports_seed: bool = True
     supports_sample_query: bool = False
     supports_instrumental: bool = False
+    #: False for instrumental-only engines, which refuse lyrics rather than
+    #: quietly drop them.
+    supports_lyrics: bool = True
+    #: Longest audio_duration the engine accepts, in seconds.
+    max_duration: float = 600
+    #: Length used when the request gives none. None leaves it to the engine.
+    default_duration: float | None = None
+    #: Text the weights' licence requires a service to display, for a client
+    #: to show beside the engine. Empty when the licence asks for none.
+    attribution: str = ""
     notes: str = ""
 
 
@@ -66,7 +81,40 @@ ENGINES: dict[str, Engine] = {
         notes="Strong lyric adherence; about 5x slower than real time on a 4060 Ti. "
         "audio_duration is a maximum, not a target.",
     ),
+    "stable-audio": Engine(
+        name="stable-audio",
+        label="Stable Audio 3 Medium",
+        licence="Stability AI Community License (weights)",
+        # 5.1 GB peak at 30 s; Stability reports 6.5 GB at 120 s and beyond.
+        vram_gb=7.0,
+        honours_duration=True,
+        supports_instrumental=True,
+        supports_lyrics=False,
+        max_duration=380,
+        default_duration=30,
+        attribution=STABILITY_ATTRIBUTION,
+        notes="Instrumentals only. About 1 s per 30 s of audio on a 4060 Ti, up to 380 s long.",
+    ),
+    "stable-audio-fast": Engine(
+        name="stable-audio-fast",
+        label="Stable Audio 3 Small",
+        licence="Stability AI Community License (weights)",
+        # 1.7 GB peak at 30 s; Stability reports 2.4 GB at 120 s.
+        vram_gb=3.0,
+        honours_duration=True,
+        supports_instrumental=True,
+        supports_lyrics=False,
+        max_duration=120,
+        default_duration=30,
+        attribution=STABILITY_ATTRIBUTION,
+        notes="Instrumentals only, for drafts: about 0.5 s per 30 s of audio, up to 120 s long.",
+    ),
 }
+
+def _instrumental_engines() -> str:
+    """Engines a client can send an instrumental to, for refusal messages."""
+    names = [ACESTEP] + [n for n, e in ENGINES.items() if e.supports_instrumental]
+    return ", ".join(f"'{n}'" for n in names)
 
 #: Language codes Canturia and ACE-Step send in vocal_language, as the word
 #: YuE2's style text expects at its start ("English, warm piano pop, ...").
@@ -152,11 +200,19 @@ def translate(body: dict[str, Any], engine: str) -> Job:
     if task_type != "text2music":
         raise RequestError(f"{spec.label} supports text2music only, not '{task_type}'")
     lyrics = str(body.get("lyrics") or "")
-    if _is_instrumental(lyrics) and not spec.supports_instrumental:
+    instrumental = _is_instrumental(lyrics) or body.get("instrumental") is True
+    if instrumental and not spec.supports_instrumental:
         raise RequestError(
             f"{spec.label} needs lyrics; instrumental generation is not supported. "
-            "Use model 'acestep' for instrumentals."
+            f"Use {_instrumental_engines()} for instrumentals."
         )
+    if not spec.supports_lyrics:
+        if not instrumental:
+            raise RequestError(
+                f"{spec.label} makes instrumentals only and cannot sing lyrics. "
+                "Send lyrics '[Instrumental]' (or none), or use a song engine."
+            )
+        lyrics = ""
     style = str(body.get("prompt") or body.get("caption") or "").strip()
     if not style:
         raise RequestError("A style prompt is required (prompt)")
@@ -174,8 +230,12 @@ def translate(body: dict[str, Any], engine: str) -> Job:
         duration = float(duration) if duration not in (None, "") else None
     except (TypeError, ValueError):
         raise RequestError(f"audio_duration must be a number, got {duration!r}") from None
-    if duration is not None and not 10 <= duration <= 600:
-        raise RequestError("audio_duration must be between 10 and 600 seconds")
+    if duration is not None and not 10 <= duration <= spec.max_duration:
+        raise RequestError(
+            f"audio_duration must be between 10 and {spec.max_duration:.0f} seconds for {spec.label}"
+        )
+    if duration is None:
+        duration = spec.default_duration
 
     seed: int | None = None
     if body.get("use_random_seed") is False or (
@@ -312,8 +372,11 @@ def engine_listing(enabled: set[str], loaded: str | None) -> list[dict[str, Any]
                 "seed": spec.supports_seed,
                 "sample_query": spec.supports_sample_query,
                 "instrumental": spec.supports_instrumental,
+                "lyrics": spec.supports_lyrics,
                 "thinking": False,
             },
+            "max_duration": spec.max_duration,
+            "attribution": spec.attribution,
             "vram_gb": spec.vram_gb,
             "notes": spec.notes,
         })
@@ -331,6 +394,8 @@ def engine_listing(enabled: set[str], loaded: str | None) -> list[dict[str, Any]
 GPU_OWNERS: list[tuple[str, str]] = [
     ("worker.py yue2", "Batuta (YuE2)"),
     ("worker.py heartmula", "Batuta (HeartMuLa)"),
+    ("worker.py stable-audio-fast", "Batuta (Stable Audio 3 Small)"),
+    ("worker.py stable-audio", "Batuta (Stable Audio 3 Medium)"),
     ("acestep.api_server", "ACE-Step"),
     ("--port 8188", "ComfyUI"),
     ("comfyui", "ComfyUI"),
@@ -459,6 +524,7 @@ ACESTEP_LISTING = {
         "seed": True,
         "sample_query": True,
         "instrumental": True,
+        "lyrics": True,
         "thinking": True,
     },
     "notes": "Fastest. Proxied to the ACE-Step service; other model names are passed to it unchanged.",

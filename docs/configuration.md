@@ -7,7 +7,7 @@ Batuta reads everything from the environment when it starts.
 | Variable | Default | |
 |---|---|---|
 | `ACESTEP_URL` | none | An ACE-Step 1.5 API server, such as `http://ace-step:8002`. Requests for `acestep`, and every route Batuta does not implement, go there. Unset: no ACE-Step, and those routes answer 404. |
-| `ENGINES` | `acestep,yue2,heartmula` (without `acestep` if `ACESTEP_URL` is unset) | Engines to offer, comma-separated. Batuta refuses to start with `acestep` listed and no `ACESTEP_URL`. |
+| `ENGINES` | `acestep,yue2,heartmula,stable-audio,stable-audio-fast` (without `acestep` if `ACESTEP_URL` is unset) | Engines to offer, comma-separated. Batuta refuses to start with `acestep` listed and no `ACESTEP_URL`. |
 | `DEFAULT_ENGINE` | `acestep`, or `yue2` without ACE-Step | The engine for requests with no `model`. Must be in `ENGINES`. Keeping `acestep` means existing ACE-Step clients behave exactly as before. |
 | `API_KEY` | none | When set, every route except `/health` needs `Authorization: Bearer <key>`, or HTTP Basic with the key as the password (any user name). Batuta's key is not forwarded to ACE-Step. Without `API_KEY`, the client's `Authorization` header is forwarded, so ACE-Step's own token still works. ACE-Step's `ai_token` body field is not checked by Batuta. |
 | `PORT` | `8003` | |
@@ -22,7 +22,8 @@ Batuta reads everything from the environment when it starts.
 | `JOB_TIMEOUT_SECS` | `3600` | Per song. |
 | `RETENTION_HOURS` | `24` | Finished songs are served this long. The task table is in memory, so a restart forgets them sooner. |
 | `OUTPUT_DIR` | `/data/outputs` | |
-| `SONG_MODELS_DIR` | `/models` | HeartMuLa's checkpoints go in `heartmula/`. YuE2 uses the Hugging Face cache, `HF_HOME=/models/hf`. |
+| `SONG_MODELS_DIR` | `/models` | HeartMuLa's checkpoints go in `heartmula/`. YuE2 and Stable Audio use the Hugging Face cache, `HF_HOME=/models/hf`. |
+| `HF_TOKEN` | none | A Hugging Face token from an account that accepted Stable Audio 3's licence, for the first download of its gated weights. Once both are cached the worker runs offline and needs no token; with a token set it checks for updates. |
 
 ## Engine tuning
 
@@ -30,6 +31,7 @@ Batuta reads everything from the environment when it starts.
 |---|---|---|
 | `YUE2_BUDGET_GIB` | `14` | YuE2's memory budget. 14 peaks at about 8.3 GB in practice. At 12 or less it also decodes audio in smaller pieces. |
 | `YUE2_LOW_VRAM` | `false` | YuE2's low-VRAM mode: slower, smaller. |
+| `STABLE_AUDIO_PYTHON` | `/opt/stable-audio/.venv/bin/python` | The interpreter for both Stable Audio engines (as `YUE2_PYTHON`, `HEARTMULA_PYTHON` for theirs). |
 | `HEARTMULA_LAZY_LOAD` | `true` | Load each of HeartMuLa's modules only while needed (peak 13.2 GB). `false` keeps both resident: faster, more VRAM. With `true` the weights are re-read for every song, so keep `/models` on an SSD. |
 
 ## Sharing GPUs

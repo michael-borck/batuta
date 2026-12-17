@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Batuta: one song API, several song engines, one shared GPU</title>
-<meta name="description" content="Batuta is a small self-hosted server that speaks ACE-Step's REST API and puts YuE2, HeartMuLa and ACE-Step behind it. Add a model field, keep your client. Swaps engines on a shared GPU and says who holds the VRAM.">
-<meta property="og:title" content="Batuta: one song API, several song engines">
-<meta property="og:description" content="ACE-Step's API in front of YuE2, HeartMuLa and ACE-Step, made for a GPU you share.">
+<title>Batuta: one music API, song and instrumental engines, one shared GPU</title>
+<meta name="description" content="Batuta is a small self-hosted server that speaks ACE-Step's REST API and puts ACE-Step, YuE2, HeartMuLa and Stable Audio 3 behind it, for songs and instrumentals. Add a model field, keep your client. Swaps engines on a shared GPU and says who holds the VRAM.">
+<meta property="og:title" content="Batuta: one music API, song and instrumental engines">
+<meta property="og:description" content="ACE-Step's API in front of ACE-Step, YuE2, HeartMuLa and Stable Audio 3, made for a GPU you share.">
 <meta property="og:image" content="https://batuta.borck.dev/assets/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1128'/><path d='M22 80 L70 30' stroke='%23c8925a' stroke-width='7' stroke-linecap='round'/><circle cx='72' cy='28' r='8' fill='%23ffc46b'/></svg>">
@@ -14,6 +14,7 @@
   :root {
     --bg: #0d1128; --bg-2: #121838; --panel: #151b3d; --ink: #eef0f7; --muted: #9aa3c0;
     --line: #262e57; --amber: #ffb547; --teal: #3fd6c8; --coral: #ff7a66;
+    --violet: #a98bff; --lilac: #d6c4ff;
     --term-bg: #090c1d;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -99,6 +100,7 @@
   .engine h3 code { font-size: .78rem; color: var(--muted); font-weight: 400; }
   .engine .tag { font-size: .86rem; }
   .engine.acestep { --c: var(--amber); } .engine.yue2 { --c: var(--teal); } .engine.heartmula { --c: var(--coral); }
+  .engine.stable-audio { --c: var(--violet); } .engine.stable-audio-fast { --c: var(--lilac); }
   .engine { border-top: 3px solid var(--c); }
   .engine .tag { color: var(--c); font-weight: 600; }
   .engine p { color: var(--muted); font-size: .92rem; }
@@ -177,7 +179,8 @@
     <nav>
       <a class="brand" href="/">Batuta</a>
       <div class="links">
-        <a href="#engines">Engines</a>
+        <a href="#engines">Songs</a>
+        <a href="#instrumentals">Instrumentals</a>
         <a href="#shared-gpu">Shared GPU</a>
         <a href="#run">Run it</a>
         <a href="https://github.com/michael-borck/batuta/blob/main/docs/api.md">API</a>
@@ -186,15 +189,16 @@
     </nav>
     <div class="hero-text">
       <span class="eyebrow">open source · self-hosted · ACE-Step compatible</span>
-      <h1>One song API.<br><em>Every song engine.</em></h1>
-      <p class="sub">Batuta speaks ACE-Step's REST API and puts YuE2, HeartMuLa and
-      ACE-Step behind it. Your app adds one field to choose the engine. Batuta
-      loads it, swaps it and unloads it on a GPU you share with everything else.</p>
+      <h1>One music API.<br><em>Songs and instrumentals.</em></h1>
+      <p class="sub">Batuta speaks ACE-Step's REST API and puts ACE-Step, YuE2,
+      HeartMuLa and Stable Audio 3 behind it. Your app adds one field to choose the
+      engine. Batuta loads it, swaps it and unloads it on a GPU you share with
+      everything else.</p>
       <div class="cta-row">
         <a class="btn primary" href="#run">Run it with Docker</a>
         <a class="btn" href="https://github.com/michael-borck/batuta">View on GitHub</a>
       </div>
-      <p class="fineprint">MIT licensed · one container · NVIDIA GPU with 9 GB free</p>
+      <p class="fineprint">MIT licensed · one container · NVIDIA GPU with 3 to 14 GB free, by engine</p>
     </div>
   </div>
 </header>
@@ -232,7 +236,7 @@
 
 <section id="engines">
   <div class="wrap">
-    <h2>Three engines, each good at something</h2>
+    <h2>Songs: three engines, each good at something</h2>
     <p class="lead">Listen for yourself: the same lyrics and style through each engine,
     one take each, unpicked. The lyrics were checked by transcribing each song with
     Whisper. YuE2 and HeartMuLa ran on a 16 GB RTX 4060 Ti, ACE-Step on an RTX 3090.</p>
@@ -331,6 +335,88 @@ Opens doors inside the mind</pre>
     engine (about 28 GB in all); Batuta does not redistribute them. Leave
     <code>yue2</code> out of <code>ENGINES</code> if its terms don't suit you.
     <a href="https://github.com/michael-borck/batuta/blob/main/docs/engines.md">The full bake-off</a>.</p>
+  </div>
+</section>
+
+<section id="instrumentals">
+  <div class="wrap">
+    <h2>Instrumentals: leave out the lyrics</h2>
+    <p class="lead">Send <code>"lyrics": "[Instrumental]"</code> to an instrumental
+    engine. Stable Audio 3 makes 30 seconds of stereo music in about a second on a
+    16 GB RTX 4060 Ti; ACE-Step does instrumentals too. One prompt, one take each,
+    unpicked.</p>
+    <div class="prompt">
+      <div>
+        <h3>Prompt</h3>
+        <p>epic orchestral trailer music, soaring strings and brass, thundering taiko
+        drums, rising tension</p>
+      </div>
+      <div>
+        <h3>Lyrics</h3>
+        <p><code>[Instrumental]</code> · 30 s · seed 42</p>
+      </div>
+    </div>
+    <div class="engines">
+      <article class="engine stable-audio">
+        <img src="assets/engine-stable-audio.webp" width="560" height="560" alt="Violet ribbons of sound flowing over one another, like an orchestra">
+        <div class="body">
+          <h3>Stable Audio 3 Medium <code>stable-audio</code></h3>
+          <span class="tag">Fast and full-bodied</span>
+          <p>Music and textures up to six minutes long, at the exact length you ask
+          for. 44.1 kHz stereo.</p>
+          <audio controls preload="none" src="assets/inst-stable-audio.mp3"></audio>
+          <span class="listen">30 s, as asked</span>
+          <div class="stats">
+            <div class="stat"><b>1.0 s</b><span>for 30 s</span></div>
+            <div class="stat"><b>5.1 GB</b><span>peak VRAM</span></div>
+            <div class="stat"><b>380 s</b><span>longest</span></div>
+          </div>
+          <span class="lic">Code MIT · weights Stability AI Community License</span>
+        </div>
+      </article>
+      <article class="engine stable-audio-fast">
+        <img src="assets/engine-stable-audio-fast.webp" width="560" height="560" alt="A small lavender spark trailing a quick zigzag of sound">
+        <div class="body">
+          <h3>Stable Audio 3 Small <code>stable-audio-fast</code></h3>
+          <span class="tag">Drafts in half a second</span>
+          <p>A 433M-parameter music model that fits beside almost anything. Use it
+          to try ideas, then render the keeper with Medium.</p>
+          <audio controls preload="none" src="assets/inst-stable-audio-fast.mp3"></audio>
+          <span class="listen">30 s, as asked</span>
+          <div class="stats">
+            <div class="stat"><b>0.5 s</b><span>for 30 s</span></div>
+            <div class="stat"><b>1.7 GB</b><span>peak VRAM</span></div>
+            <div class="stat"><b>120 s</b><span>longest</span></div>
+          </div>
+          <span class="lic">Code MIT · weights Stability AI Community License</span>
+        </div>
+      </article>
+      <article class="engine acestep">
+        <img src="assets/engine-acestep.webp" width="560" height="560" alt="An amber streak of sound, fast as a comet">
+        <div class="body">
+          <h3>ACE-Step 1.5 <code>acestep</code></h3>
+          <span class="tag">No licence conditions</span>
+          <p>The same engine as for songs, with lyrics left out. Slower than Stable
+          Audio, MIT licensed, and already running if you use it for songs.</p>
+          <audio controls preload="none" src="assets/inst-acestep.mp3"></audio>
+          <span class="listen">30 s, as asked</span>
+          <div class="stats">
+            <div class="stat"><b>21 s</b><span>for 30 s, 3090</span></div>
+            <div class="stat"><b>resident</b><span>in ACE-Step</span></div>
+            <div class="stat"><b>600 s</b><span>longest</span></div>
+          </div>
+          <span class="lic">MIT</span>
+        </div>
+      </article>
+    </div>
+    <p class="note">Stable Audio 3's weights are gated: accept the licence on Hugging
+    Face and give Batuta an <code>HF_TOKEN</code> for the first download. The Stability
+    AI Community License is free under US$1M annual revenue and asks services that
+    offer the model to show "Powered by Stability AI"; <code>/v1/models</code> returns
+    that line for a client to display. MusicGen Large was tried as well and left out:
+    73 s per 30 s, mono and non-commercial.
+    <a href="https://github.com/michael-borck/batuta/blob/main/docs/engines.md#instrumental-bake-off-2026-12-17">The instrumental bake-off</a>.
+    Powered by Stability AI.</p>
   </div>
 </section>
 

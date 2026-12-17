@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Smoke-test Batuta: one short song per engine through the ACE-Step API.
-# Usage: smoke.sh [engine ...]   (default: acestep yue2 heartmula)
+# Instrumental engines (stable-audio*) get an instrumental prompt instead.
+# Usage: smoke.sh [engine ...]   (default: acestep yue2 heartmula stable-audio stable-audio-fast)
 set -uo pipefail
 H=${H:-http://127.0.0.1:8003}; AUTH=(); [ -n "${API_KEY:-}" ] && AUTH=(-H "Authorization: Bearer $API_KEY"); OUT=${OUT:-./gw-out}; mkdir -p "$OUT"
 LYR=$'[Verse]\nCoffee cups and open books\nWindow light on paper hooks\n\n[Chorus]\nWe are learning how to fly\nDrawing maps across the sky'
-for M in "${@:-acestep yue2 heartmula}"; do for m in $M; do
-  body=$(jq -n --arg m "$m" --arg l "$LYR" '{model:$m, prompt:"upbeat indie pop, warm female vocal", lyrics:$l, audio_duration:30, vocal_language:"en", batch_size:1, use_random_seed:false, seed:42}')
+for M in "${@:-acestep yue2 heartmula stable-audio stable-audio-fast}"; do for m in $M; do
+  if [[ $m == stable-audio* ]]; then l="[Instrumental]"; p="lo-fi hip hop beat, mellow Rhodes piano, 80 bpm"
+  else l=$LYR; p="upbeat indie pop, warm female vocal"; fi
+  body=$(jq -n --arg m "$m" --arg l "$l" --arg p "$p" '{model:$m, prompt:$p, lyrics:$l, audio_duration:30, vocal_language:"en", batch_size:1, use_random_seed:false, seed:42}')
   t0=$(date +%s); r=$(curl -s "${AUTH[@]}" -X POST $H/release_task -H 'Content-Type: application/json' -d "$body"); id=$(jq -r .data.task_id <<<"$r")
   [ "$id" != null ] || { echo "$m: submit failed: $r"; continue; }
   last=""; while :; do q=$(curl -s "${AUTH[@]}" -X POST $H/query_result -H 'Content-Type: application/json' -d "{\"task_id_list\":[\"$id\"]}")

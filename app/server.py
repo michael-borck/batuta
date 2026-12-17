@@ -1,11 +1,13 @@
 """Batuta's HTTP server.
 
-ACE-Step's REST API in front of three engines:
+ACE-Step's REST API in front of five engines:
 
-  * ``acestep``   proxied to an ACE-Step server (ACESTEP_URL), which has its own
-                  GPU and queue;
-  * ``yue2``      a local worker process on this container's GPU;
-  * ``heartmula`` likewise.
+  * ``acestep``           proxied to an ACE-Step server (ACESTEP_URL), which has
+                          its own GPU and queue; songs and instrumentals;
+  * ``yue2``              a local worker process on this container's GPU; songs;
+  * ``heartmula``         likewise, songs;
+  * ``stable-audio``      likewise, instrumentals (Stable Audio 3 Medium);
+  * ``stable-audio-fast`` likewise, instrumentals (Stable Audio 3 Small).
 
 Only one local engine is loaded at a time. Requests for the other wait while
 it is swapped (unload, then load), and an engine idle for IDLE_UNLOAD_SECS is
@@ -47,7 +49,7 @@ import core  # noqa: E402
 #: Where an ACE-Step 1.5 API server answers. Empty means no ACE-Step: the
 #: "acestep" engine is off and unknown routes are not proxied.
 ACESTEP_URL = os.environ.get("ACESTEP_URL", "").rstrip("/")
-_DEFAULT_ENGINES = ("acestep," if ACESTEP_URL else "") + "yue2,heartmula"
+_DEFAULT_ENGINES = ("acestep," if ACESTEP_URL else "") + "yue2,heartmula,stable-audio,stable-audio-fast"
 ENABLED = {e.strip() for e in os.environ.get("ENGINES", _DEFAULT_ENGINES).split(",") if e.strip()}
 DEFAULT_ENGINE = os.environ.get("DEFAULT_ENGINE", core.ACESTEP if core.ACESTEP in ENABLED else "yue2")
 #: When set, every route except /health needs it, as a Bearer token or as the
@@ -81,6 +83,8 @@ core.GPU_OWNERS[:0] = core.parse_owner_patterns(os.environ.get("GPU_OWNERS", "")
 PYTHONS = {
     "yue2": os.environ.get("YUE2_PYTHON", "/opt/yue2/.venv/bin/python"),
     "heartmula": os.environ.get("HEARTMULA_PYTHON", "/opt/heartmula/.venv/bin/python"),
+    "stable-audio": os.environ.get("STABLE_AUDIO_PYTHON", "/opt/stable-audio/.venv/bin/python"),
+    "stable-audio-fast": os.environ.get("STABLE_AUDIO_PYTHON", "/opt/stable-audio/.venv/bin/python"),
 }
 
 

@@ -14,7 +14,7 @@ Every response is ACE-Step's envelope:
 
 | Route | What Batuta does |
 |---|---|
-| `POST /release_task` | Picks the engine from `model`. `acestep`, a missing `model` with `acestep` as the default, or any name that is not a local engine (ACE-Step's own `acestep-v15-turbo` and so on) is forwarded to ACE-Step. `yue2` and `heartmula` are queued here and get a task id starting `gw-`. |
+| `POST /release_task` | Picks the engine from `model`. `acestep`, a missing `model` with `acestep` as the default, or any name that is not a local engine (ACE-Step's own `acestep-v15-turbo` and so on) is forwarded to ACE-Step. `yue2`, `heartmula`, `stable-audio` and `stable-audio-fast` are queued here and get a task id starting `gw-`. |
 | `POST /query_result` | `task_id_list` may mix `gw-` ids and ACE-Step ids. Answers come back in the order asked. An unknown `gw-` id is a failed task (status 2), as in ACE-Step, not an HTTP error. |
 | `GET /v1/audio?path=…` | Serves Batuta's own songs, otherwise forwarded. |
 | `GET /v1/models` | Local engines with capabilities, plus ACE-Step's listing. |
@@ -43,22 +43,26 @@ A failed task carries its reason in `result[0].error`.
 
 ## What each engine does with ACE-Step's fields
 
-| Field | acestep | yue2 | heartmula |
-|---|---|---|---|
-| `prompt` | caption | style text, with the language from `vocal_language` put first | tags |
-| `lyrics` | yes | required | required |
-| `audio_duration` | exact | ignored: the length follows the lyrics | a maximum, not a target |
-| `seed`, `use_random_seed` | yes | yes | yes |
-| `sample_query` (describe mode) | yes | refused, 400 | refused, 400 |
-| `[Instrumental]` | yes | refused, 400 | refused, 400 |
-| `task_type` other than `text2music` | yes | refused, 400 | refused, 400 |
-| `thinking`, `bpm`, `key_scale` | yes | ignored | ignored |
-| `batch_size` | yes (default 2) | at most 2, run in turn | at most 2, run in turn |
-| `audio_format` | yes | mp3, wav, wav32, flac, opus, aac | same |
+| Field | acestep | yue2 | heartmula | stable-audio, stable-audio-fast |
+|---|---|---|---|---|
+| `prompt` | caption | style text, with the language from `vocal_language` put first | tags | the text prompt |
+| `lyrics` | yes | required | required | refused, 400, unless `[Instrumental]` or empty |
+| `audio_duration` | exact | ignored: the length follows the lyrics | a maximum, not a target | exact; default 30; at most 380 (`stable-audio`) or 120 (`stable-audio-fast`) |
+| `seed`, `use_random_seed` | yes | yes | yes | yes |
+| `sample_query` (describe mode) | yes | refused, 400 | refused, 400 | refused, 400 |
+| `[Instrumental]`, `instrumental: true` | yes | refused, 400 | refused, 400 | yes, and only this |
+| `task_type` other than `text2music` | yes | refused, 400 | refused, 400 | refused, 400 |
+| `thinking`, `bpm`, `key_scale`, `vocal_language` | yes | ignored (`vocal_language` used as above) | ignored | ignored: put tempo and key in the prompt |
+| `batch_size` | yes (default 2) | at most 2, run in turn | at most 2, run in turn | at most 2, run in turn |
+| `audio_format` | yes | mp3, wav, wav32, flac, opus, aac | same | same |
 
 Refusing is deliberate. A client that asked for "surprise me" and silently got
 something else cannot tell its request was misread. A refusal is HTTP 400 with
 the reason in the envelope's `error`.
 
 `GET /v1/models` reports the same thing per engine, under `capabilities`:
-`duration`, `seed`, `sample_query`, `instrumental`, `thinking`.
+`duration`, `seed`, `sample_query`, `instrumental`, `lyrics`, `thinking`.
+Beside them, `max_duration` is the longest `audio_duration` the engine accepts,
+and `attribution` is text the engine's licence requires a service to display
+("Powered by Stability AI" for both Stable Audio engines; empty otherwise).
+A UI that offers a Stable Audio engine to other people should show it.
